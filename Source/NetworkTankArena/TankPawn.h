@@ -89,4 +89,11 @@ private:
 	float CurrentBankDegrees = 0.f;
 	float PreviousPresentationYaw = 0.f;
 	TWeakObjectPtr<AController> TickController;
+	
+	//Mesh smoothing
+	virtual void PostNetReceiveLocationAndRotation() override;
+	FVector SmoothOffset = FVector::ZeroVector;
+	float SmoothYawOffset = 0.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Tank|Mesh Smoothing") float SmoothSpeed = 15.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Tank|Mesh Smoothing") float MaxSmoothDist = 300.f;
 };

@@ -16,8 +16,8 @@ ATankPawn::ATankPawn()
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
 	bReplicates = true;
 	SetReplicatingMovement(true);
-	SetNetUpdateFrequency(20.f);
-	SetMinNetUpdateFrequency(20.f);
+	SetNetUpdateFrequency(60.f);
+	SetMinNetUpdateFrequency(30.f);
 	AutoPossessAI = EAutoPossessAI::Disabled;
 	AutoPossessPlayer = EAutoReceiveInput::Disabled;
 	bUseControllerRotationPitch = false;
@@ -61,6 +61,7 @@ ATankPawn::ATankPawn()
 	CameraBoom->bUsePawnControlRotation = false;
 	CameraBoom->bDoCollisionTest = false;
 	CameraBoom->bEnableCameraLag = false;
+	CameraBoom->CameraLagSpeed = 12.f;
 	CameraBoom->bEnableCameraRotationLag = false;
 	CameraBoom->AddTickPrerequisiteActor(this);
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
@@ -199,12 +200,42 @@ void ATankPawn::ApplyPresentation(float DeltaTime)
 		const float TargetBank = -ObservedTurn * FMath::Min(NonNegativeFinite(MaxBankDegrees), 15.f);
 		CurrentBankDegrees = FMath::FInterpTo(CurrentBankDegrees, TargetBank, DeltaTime, NonNegativeFinite(BankInterpSpeed));
 		PreviousPresentationYaw = NormalizeYaw(GetActorRotation().Yaw);
+		
+		//Smoothing pos
+		SmoothOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
+		VisualRoot->SetRelativeLocation(CollisionRoot->GetComponentTransform().InverseTransformVectorNoScale(SmoothOffset));
+		//Smoothing rot
+		SmoothYawOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
+		VisualRoot->SetRelativeRotation(FRotator(0.0, SmoothYawOffset, 0.0));
+		TurretYawPivot->SetRelativeRotation(FRotator(0.0, CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw) - SmoothYawOffset, 0.0));
 	}
 	const double Bob = FMath::Sin(HoverPhase) * NonNegativeFinite(HoverAmplitude);
 	VisualRoot->SetRelativeLocation(BaseVisualTransform.GetLocation() + FVector(0.0, 0.0, Bob));
 	ChassisVisualPivot->SetRelativeRotation(BaseChassisTransform.Rotator() + FRotator(0.0, 0.0, CurrentBankDegrees));
 	TurretYawPivot->SetRelativeRotation(FRotator(0.0,
 		CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw), 0.0));
+	
+	
+	/*
+	using namespace NetworkTankArena::LocalTank;
+	if (IsValidDeltaTime(DeltaTime))
+	{
+		HoverPhase = FMath::Fmod(HoverPhase + 2.0 * UE_PI * NonNegativeFinite(HoverFrequencyHz) * DeltaTime, 2.0 * UE_PI);
+		// Derive local banking from observed chassis motion on every machine. No intent
+		// or cosmetic transforms need replication; stepped client motion is intentional.
+		const float TurnRate = NonNegativeFinite(TankMovement->GetTurnRateDegreesPerSecond());
+		const float ObservedTurn = TurnRate > UE_SMALL_NUMBER
+			? SanitizeAxis(FMath::FindDeltaAngleDegrees(PreviousPresentationYaw, GetActorRotation().Yaw) / (DeltaTime * TurnRate)) : 0.f;
+		const float TargetBank = -ObservedTurn * FMath::Min(NonNegativeFinite(MaxBankDegrees), 15.f);
+		CurrentBankDegrees = FMath::FInterpTo(CurrentBankDegrees, TargetBank, DeltaTime, NonNegativeFinite(BankInterpSpeed));
+		PreviousPresentationYaw = NormalizeYaw(GetActorRotation().Yaw);
+	}
+	const double Bob = FMath::Sin(HoverPhase) * NonNegativeFinite(HoverAmplitude);
+	VisualRoot->SetRelativeLocation(BaseVisualTransform.GetLocation() + FVector(0.0, 0.0, Bob));
+	ChassisVisualPivot->SetRelativeRotation(BaseChassisTransform.Rotator() + FRotator(0.0, 0.0, CurrentBankDegrees));
+	TurretYawPivot->SetRelativeRotation(FRotator(0.0,
+		CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw), 0.0));
+	*/
 }
 
 void ATankPawn::UpdateControllerTickPrerequisite()
@@ -238,3 +269,32 @@ void ATankPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	TickController.Reset();
 	Super::EndPlay(EndPlayReason);
 }
+
+void ATankPawn::PostNetReceiveLocationAndRotation()
+{
+	//saves old location
+	const FVector OldLocation = GetActorLocation();
+	const float OldYaw = GetActorRotation().Yaw;
+	
+	//sets root to server pos
+	Super::PostNetReceiveLocationAndRotation();
+	
+	if (GetLocalRole() != ROLE_SimulatedProxy)
+	{
+		return;
+	}
+	
+	const FVector NewLocation = GetActorLocation() - OldLocation;
+	//dist check
+	if (NewLocation.SizeSquared() > FMath::Square(MaxSmoothDist))
+	{
+		//client to far away teleport to server pos
+		SmoothOffset = FVector::ZeroVector;
+		SmoothYawOffset = 0.f;
+		return;
+	}
+	//setting offset
+	SmoothOffset -= NewLocation;
+	SmoothYawOffset -= FMath::FindDeltaAngleDegrees(OldYaw, GetActorRotation().Yaw);
+}
+
