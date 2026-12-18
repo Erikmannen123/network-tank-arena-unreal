@@ -41,7 +41,7 @@ private:
 	friend class FTankMultiplayerContentTest;
 
 	UFUNCTION()
-	void OnRep_CanonicalTurretWorldYaw();
+	void OnRep_CanonicalTurretWorldYaw(float OldTurretWorldYaw);
 
 	void UpdateControllerTickPrerequisite();
 	void ApplyPresentation(float DeltaTime);
@@ -90,10 +90,13 @@ private:
 	float PreviousPresentationYaw = 0.f;
 	TWeakObjectPtr<AController> TickController;
 	
+	//Turret smooting
+	float TurretSmoothYawOffset = 0.f;
+	
 	//Mesh smoothing
 	virtual void PostNetReceiveLocationAndRotation() override;
 	FVector SmoothOffset = FVector::ZeroVector;
 	float SmoothYawOffset = 0.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Tank|Mesh Smoothing") float SmoothSpeed = 15.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Tank|Mesh Smoothing") float MaxSmoothDist = 300.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Tank|Smoothing") float SmoothSpeed = 15.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Tank|Smoothing") float MaxSmoothDist = 300.f;
 };

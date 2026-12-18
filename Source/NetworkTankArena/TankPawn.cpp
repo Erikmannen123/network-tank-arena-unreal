@@ -54,7 +54,7 @@ ATankPawn::ATankPawn()
 	}
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
-	CameraBoom->SetupAttachment(CollisionRoot);
+	CameraBoom->SetupAttachment(VisualRoot);
 	CameraBoom->SetUsingAbsoluteRotation(true);
 	CameraBoom->SetRelativeRotation(FRotator(-60.0, 45.0, 0.0));
 	CameraBoom->TargetArmLength = 1500.f;
@@ -159,8 +159,10 @@ void ATankPawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(ATankPawn, CanonicalTurretWorldYaw);
 }
 
-void ATankPawn::OnRep_CanonicalTurretWorldYaw()
+void ATankPawn::OnRep_CanonicalTurretWorldYaw(float OldTurretWorldYaw)
 {
+	TurretSmoothYawOffset += FMath::FindDeltaAngleDegrees(CanonicalTurretWorldYaw, OldTurretWorldYaw);
+	
 	// Initial replication can notify before BeginPlay captures Blueprint visual offsets.
 	if (HasActorBegunPlay())
 	{
@@ -207,35 +209,14 @@ void ATankPawn::ApplyPresentation(float DeltaTime)
 		//Smoothing rot
 		SmoothYawOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
 		VisualRoot->SetRelativeRotation(FRotator(0.0, SmoothYawOffset, 0.0));
-		TurretYawPivot->SetRelativeRotation(FRotator(0.0, CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw) - SmoothYawOffset, 0.0));
+		//Smooting Turret rot
+		TurretSmoothYawOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
+		TurretYawPivot->SetRelativeRotation(FRotator(0.0, CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw) + TurretSmoothYawOffset - SmoothYawOffset, 0.0));
 	}
 	const double Bob = FMath::Sin(HoverPhase) * NonNegativeFinite(HoverAmplitude);
 	VisualRoot->SetRelativeLocation(BaseVisualTransform.GetLocation() + FVector(0.0, 0.0, Bob));
-	ChassisVisualPivot->SetRelativeRotation(BaseChassisTransform.Rotator() + FRotator(0.0, 0.0, CurrentBankDegrees));
-	TurretYawPivot->SetRelativeRotation(FRotator(0.0,
-		CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw), 0.0));
-	
-	
-	/*
-	using namespace NetworkTankArena::LocalTank;
-	if (IsValidDeltaTime(DeltaTime))
-	{
-		HoverPhase = FMath::Fmod(HoverPhase + 2.0 * UE_PI * NonNegativeFinite(HoverFrequencyHz) * DeltaTime, 2.0 * UE_PI);
-		// Derive local banking from observed chassis motion on every machine. No intent
-		// or cosmetic transforms need replication; stepped client motion is intentional.
-		const float TurnRate = NonNegativeFinite(TankMovement->GetTurnRateDegreesPerSecond());
-		const float ObservedTurn = TurnRate > UE_SMALL_NUMBER
-			? SanitizeAxis(FMath::FindDeltaAngleDegrees(PreviousPresentationYaw, GetActorRotation().Yaw) / (DeltaTime * TurnRate)) : 0.f;
-		const float TargetBank = -ObservedTurn * FMath::Min(NonNegativeFinite(MaxBankDegrees), 15.f);
-		CurrentBankDegrees = FMath::FInterpTo(CurrentBankDegrees, TargetBank, DeltaTime, NonNegativeFinite(BankInterpSpeed));
-		PreviousPresentationYaw = NormalizeYaw(GetActorRotation().Yaw);
-	}
-	const double Bob = FMath::Sin(HoverPhase) * NonNegativeFinite(HoverAmplitude);
-	VisualRoot->SetRelativeLocation(BaseVisualTransform.GetLocation() + FVector(0.0, 0.0, Bob));
-	ChassisVisualPivot->SetRelativeRotation(BaseChassisTransform.Rotator() + FRotator(0.0, 0.0, CurrentBankDegrees));
-	TurretYawPivot->SetRelativeRotation(FRotator(0.0,
-		CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw), 0.0));
-	*/
+	//ChassisVisualPivot->SetRelativeRotation(BaseChassisTransform.Rotator() + FRotator(0.0, 0.0, CurrentBankDegrees));
+	//TurretYawPivot->SetRelativeRotation(FRotator(0.0, CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw), 0.0));
 }
 
 void ATankPawn::UpdateControllerTickPrerequisite()
@@ -297,4 +278,3 @@ void ATankPawn::PostNetReceiveLocationAndRotation()
 	SmoothOffset -= NewLocation;
 	SmoothYawOffset -= FMath::FindDeltaAngleDegrees(OldYaw, GetActorRotation().Yaw);
 }
-

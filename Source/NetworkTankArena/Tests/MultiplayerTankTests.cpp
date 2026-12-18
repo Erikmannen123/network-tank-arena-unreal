@@ -78,7 +78,7 @@ bool FTankMultiplayerAuthorityTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Client tick/component cannot author gameplay transform"), Tank->GetActorTransform().Equals(Before));
 	TestEqual(TEXT("Client cannot author canonical turret yaw"), Tank->GetCanonicalTurretWorldYaw(), YawBefore);
 	Tank->CanonicalTurretWorldYaw = -75.f; // Exercise presentation notification, not a transport test.
-	Tank->OnRep_CanonicalTurretWorldYaw();
+	Tank->OnRep_CanonicalTurretWorldYaw(Tank->CanonicalTurretWorldYaw);
 	TestTrue(TEXT("Replicated yaw is applied in world space"), FMath::IsNearlyEqual(
 		static_cast<float>(Tank->TurretYawPivot->GetComponentRotation().Yaw), -75.f, 0.001f));
 	TestTrue(TEXT("Turret/hover presentation leaves gameplay transform unchanged"), Tank->GetActorTransform().Equals(Before));

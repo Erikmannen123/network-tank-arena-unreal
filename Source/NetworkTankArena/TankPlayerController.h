@@ -62,7 +62,7 @@ private:
 
 	float CachedThrottle = 0.f;
 	float CachedTurn = 0.f;
-	static constexpr float InputSendIntervalSeconds = 1.f / 20.f;
+	static constexpr float InputSendIntervalSeconds = 1.f / 60.f;
 	float SecondsUntilInputSend = 0.f;
 	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> MappingSubsystem;
 	UPROPERTY(Transient)
