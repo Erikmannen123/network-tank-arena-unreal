@@ -9,6 +9,9 @@
 #include "Net/UnrealNetwork.h"
 #include "TankGameplayMath.h"
 #include "TankMovementComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Kismet/GameplayStatics.h"
+#include "ProfilingDebugging/CookStats.h"
 
 ATankPawn::ATankPawn()
 {
@@ -54,13 +57,13 @@ ATankPawn::ATankPawn()
 	}
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
-	CameraBoom->SetupAttachment(VisualRoot);
+	CameraBoom->SetupAttachment(CollisionRoot);
 	CameraBoom->SetUsingAbsoluteRotation(true);
 	CameraBoom->SetRelativeRotation(FRotator(-60.0, 45.0, 0.0));
 	CameraBoom->TargetArmLength = 1500.f;
 	CameraBoom->bUsePawnControlRotation = false;
 	CameraBoom->bDoCollisionTest = false;
-	CameraBoom->bEnableCameraLag = false;
+	CameraBoom->bEnableCameraLag = true;
 	CameraBoom->CameraLagSpeed = 12.f;
 	CameraBoom->bEnableCameraRotationLag = false;
 	CameraBoom->AddTickPrerequisiteActor(this);
@@ -88,6 +91,7 @@ void ATankPawn::BeginPlay()
 		CollisionRoot->SetWorldScale3D(FVector::OneVector);
 		CollisionRoot->SetWorldRotation(FRotator(0.0, NormalizeYaw(GetActorRotation().Yaw), 0.0));
 		CanonicalTurretWorldYaw = ResolveTurretWorldYaw(GetActorRotation().Yaw, GetActorLocation(), FTankControlIntent{});
+		SpawnLocation = GetActorTransform();
 	}
 	CollisionRoot->SetSimulatePhysics(false);
 	CollisionRoot->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -149,6 +153,18 @@ void ATankPawn::Tick(float DeltaTime)
 			CanonicalTurretWorldYaw = NetworkTankArena::LocalTank::ResolveTurretWorldYaw(
 				CanonicalTurretWorldYaw, GetActorLocation(), CurrentIntent);
 		}
+		
+		if (FireCooldown >= 0.f)
+		{
+			FireCooldown -= DeltaTime;
+		}
+	}
+	else
+	{
+		if (GetLocalRole() == ROLE_SimulatedProxy)
+		{
+			AddActorWorldOffset(TankMovement->Velocity * DeltaTime);
+		}
 	}
 	ApplyPresentation(DeltaTime);
 }
@@ -157,6 +173,7 @@ void ATankPawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ATankPawn, CanonicalTurretWorldYaw);
+	DOREPLIFETIME(ATankPawn, Health);
 }
 
 void ATankPawn::OnRep_CanonicalTurretWorldYaw(float OldTurretWorldYaw)
@@ -205,18 +222,18 @@ void ATankPawn::ApplyPresentation(float DeltaTime)
 		
 		//Smoothing pos
 		SmoothOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
-		VisualRoot->SetRelativeLocation(CollisionRoot->GetComponentTransform().InverseTransformVectorNoScale(SmoothOffset));
 		//Smoothing rot
 		SmoothYawOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
-		VisualRoot->SetRelativeRotation(FRotator(0.0, SmoothYawOffset, 0.0));
 		//Smooting Turret rot
 		TurretSmoothYawOffset *= FMath::Exp(-SmoothSpeed * DeltaTime);
 		TurretYawPivot->SetRelativeRotation(FRotator(0.0, CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw) + TurretSmoothYawOffset - SmoothYawOffset, 0.0));
 	}
+	//Smoothing pos with bob
 	const double Bob = FMath::Sin(HoverPhase) * NonNegativeFinite(HoverAmplitude);
-	VisualRoot->SetRelativeLocation(BaseVisualTransform.GetLocation() + FVector(0.0, 0.0, Bob));
-	//ChassisVisualPivot->SetRelativeRotation(BaseChassisTransform.Rotator() + FRotator(0.0, 0.0, CurrentBankDegrees));
-	//TurretYawPivot->SetRelativeRotation(FRotator(0.0, CalculateRelativeTurretYaw(GetActorRotation().Yaw, CanonicalTurretWorldYaw), 0.0));
+	const FVector LocalSmoothOffset = CollisionRoot->GetComponentTransform().InverseTransformVectorNoScale(SmoothOffset);
+	VisualRoot->SetRelativeLocation(BaseVisualTransform.GetLocation() + LocalSmoothOffset + FVector(0.0, 0.0, Bob));
+	//Smoothing rot
+	VisualRoot->SetRelativeRotation(FRotator(0.0, SmoothYawOffset, 0.0));
 }
 
 void ATankPawn::UpdateControllerTickPrerequisite()
@@ -277,4 +294,47 @@ void ATankPawn::PostNetReceiveLocationAndRotation()
 	//setting offset
 	SmoothOffset -= NewLocation;
 	SmoothYawOffset -= FMath::FindDeltaAngleDegrees(OldYaw, GetActorRotation().Yaw);
+}
+
+void ATankPawn::ServerFire_Implementation()
+{
+	if (FireCooldown > 0.f)
+	{
+		return;
+	}
+	FireCooldown = 0.5f;
+	
+	const FVector Start = GetActorLocation();
+	const FVector End = Start + FRotator(0.0, CanonicalTurretWorldYaw, 0.0).Vector() * 10000.f;
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(this);
+	FHitResult Hit;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Pawn, Params))
+	{
+		if (ATankPawn* target = Cast<ATankPawn>(Hit.GetActor()))
+		{
+			target->Health -= 25;
+			if (target->Health <= 0)
+			{
+				target->Health = 100;
+				target->SetActorTransform(target->SpawnLocation);
+			}
+			target->OnHealthChanged(target->Health);
+		}
+	}
+	
+	//DebugLine
+	if (Hit.bBlockingHit)
+	{
+		DrawDebugLine(GetWorld(), Start, Hit.ImpactPoint, FColor::Red, false, 0.5f, 0, 5.f);
+	}
+	else
+	{
+		DrawDebugLine(GetWorld(), Start, End, FColor::Red, false, 0.5f, 0, 5.f);
+	}
+}
+
+void ATankPawn::OnRep_Health()
+{
+	OnHealthChanged(Health);
 }

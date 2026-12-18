@@ -59,6 +59,9 @@ private:
 	TObjectPtr<UInputAction> TurnAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Tank|Input")
 	TObjectPtr<UInputMappingContext> TankMappingContext;
+	UPROPERTY(EditDefaultsOnly, Category = "Tank|Input")
+	TObjectPtr<UInputAction> FireAction;
+	void Fire();
 
 	float CachedThrottle = 0.f;
 	float CachedTurn = 0.f;

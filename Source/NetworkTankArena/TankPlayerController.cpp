@@ -48,6 +48,10 @@ void ATankPlayerController::SetupInputComponent()
 		EnhancedInput->BindAction(TurnAction, ETriggerEvent::Completed, this, &ATankPlayerController::ClearTurn);
 		EnhancedInput->BindAction(TurnAction, ETriggerEvent::Canceled, this, &ATankPlayerController::ClearTurn);
 	}
+	if (FireAction)
+	{
+		EnhancedInput->BindAction(FireAction, ETriggerEvent::Started, this, &ATankPlayerController::Fire);
+	}
 }
 
 void ATankPlayerController::UpdateThrottle(const FInputActionValue& Value)
@@ -254,4 +258,12 @@ void ATankPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	ClearCachedInput();
 	RemoveTankInputContext();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ATankPlayerController::Fire()
+{
+	if (ATankPawn* Tank = Cast<ATankPawn>(GetPawn()))
+	{
+		Tank->ServerFire();
+	}
 }

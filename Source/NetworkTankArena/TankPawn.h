@@ -30,6 +30,14 @@ public:
 	void ClearControlIntent();
 	double GetGameplayPlaneZ() const;
 	float GetCanonicalTurretWorldYaw() const { return CanonicalTurretWorldYaw; }
+	
+	//Shooting
+	UFUNCTION(Server, Reliable)
+	void ServerFire();
+	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Health)
+	int32 Health = 100;
+	UFUNCTION(BlueprintImplementableEvent, Category = "Tank|Health")
+	void OnHealthChanged(int32 NewHealth);
 
 protected:
 	virtual void BeginPlay() override;
@@ -99,4 +107,12 @@ private:
 	float SmoothYawOffset = 0.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Tank|Smoothing") float SmoothSpeed = 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Tank|Smoothing") float MaxSmoothDist = 300.f;
+	
+	//Shooting
+	UPROPERTY(Replicated)
+	float FireCooldown = 0.0;
+	FTransform SpawnLocation = FTransform::Identity;
+	
+	UFUNCTION()
+	void OnRep_Health();
 };
